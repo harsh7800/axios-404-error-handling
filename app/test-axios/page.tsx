@@ -1,120 +1,268 @@
 'use client';
 
-import axios from 'axios';
 import { useCallback, useState } from 'react';
-import { api } from '@/lib/api';
-
-type LogLine = { text: string; kind: 'info' | 'success' | 'error' };
+import { apiDefault, apiResolves4xx } from '@/lib/api';
+import styles from './page.module.css';
 
 const ENDPOINT = '/api/test-not-found';
 
-async function runDefaultValidateStatus(): Promise<LogLine[]> {
-  const lines: LogLine[] = [];
-  lines.push({ text: '--- Default validateStatus (reject 4xx/5xx) ---', kind: 'info' });
+type ScenarioResult = {
+  title: string;
+  printed: Record<string, unknown>;
+  explanation: string[];
+};
+
+async function runCase1OnlySuccessPath(): Promise<ScenarioResult> {
+  let responseStatus: number | null = null;
+  let responseData: unknown = null;
+  let branch: 'try' | 'catch' = 'try';
+  let catchMessage: string | undefined;
 
   try {
-    const response = await api.get(ENDPOINT);
-    lines.push({ text: `Success response: ${JSON.stringify(response.data)}`, kind: 'success' });
-    lines.push({ text: `Success status: ${response.status}`, kind: 'success' });
+    const response = await apiDefault.get(ENDPOINT);
+    responseStatus = response.status;
+    responseData = response.data;
+    branch = 'try';
   } catch (error) {
-    lines.push({ text: `Caught error: ${error instanceof Error ? error.message : String(error)}`, kind: 'error' });
-
-    if (axios.isAxiosError(error)) {
-      lines.push({
-        text: `Error response status: ${error.response?.status ?? 'undefined'}`,
-        kind: 'error',
-      });
-      lines.push({
-        text: `Error data: ${JSON.stringify(error.response?.data ?? null)}`,
-        kind: 'error',
-      });
-    }
+    branch = 'catch';
+    catchMessage = error instanceof Error ? error.message : String(error);
   }
 
-  return lines;
+  const printed = {
+    path: branch,
+    'response.status': responseStatus,
+    'response.data': responseData,
+    'catch message (only)': catchMessage ?? null,
+    note:
+      branch === 'catch'
+        ? 'No response object was returned to try — status is not on response.status'
+        : undefined,
+  };
+
+  return {
+    title: 'Case 1 — Default Axios (success path only)',
+    printed,
+    explanation: [
+      'Axios default validateStatus accepts only HTTP 2xx as success.',
+      'Our API returns 404, so the promise rejects and code jumps to catch.',
+      'Because we only assign response.status inside try, response.status stays null.',
+      'The error message mentions "404" as text, but there is no response.status on the Error object.',
+      'The real HTTP status exists on error.response.status — only if you read it in catch.',
+    ],
+  };
 }
 
-async function runCustomValidateStatus(): Promise<LogLine[]> {
-  const lines: LogLine[] = [];
-  lines.push({ text: '--- validateStatus: status < 500 ---', kind: 'info' });
-
-  const prev = api.defaults.validateStatus;
-  api.defaults.validateStatus = (status) => status < 500;
+async function runCase2SeeStatusOnResponse(): Promise<ScenarioResult> {
+  let responseStatus: number | null = null;
+  let responseData: unknown = null;
+  let branch: 'try' | 'catch' = 'try';
+  let catchMessage: string | undefined;
 
   try {
-    const response = await api.get(ENDPOINT);
-    lines.push({ text: `Success response data: ${JSON.stringify(response.data)}`, kind: 'success' });
-    lines.push({ text: `Success status: ${response.status}`, kind: 'success' });
+    const response = await apiResolves4xx.get(ENDPOINT);
+    responseStatus = response.status;
+    responseData = response.data;
+    branch = 'try';
   } catch (error) {
-    lines.push({ text: `Caught error: ${error instanceof Error ? error.message : String(error)}`, kind: 'error' });
-
-    if (axios.isAxiosError(error)) {
-      lines.push({
-        text: `Error response status: ${error.response?.status ?? 'undefined'}`,
-        kind: 'error',
-      });
-      lines.push({
-        text: `Error data: ${JSON.stringify(error.response?.data ?? null)}`,
-        kind: 'error',
-      });
-    }
-  } finally {
-    api.defaults.validateStatus = prev;
+    branch = 'catch';
+    catchMessage = error instanceof Error ? error.message : String(error);
   }
 
-  return lines;
+  const printed = {
+    path: branch,
+    'response.status': responseStatus,
+    'response.data': responseData,
+    'catch message': catchMessage ?? null,
+  };
+
+  return {
+    title: 'Case 2 — Custom validateStatus (status < 500)',
+    printed,
+    explanation: [
+      'This instance sets validateStatus: (status) => status < 500.',
+      '404 is no longer treated as a failed request, so the promise resolves.',
+      'The try block runs: response.status is 404 and response.data is the JSON error body.',
+      'You can branch on response.status inside try instead of using catch.',
+    ],
+  };
 }
 
 export default function TestAxiosPage() {
-  const [logs, setLogs] = useState<LogLine[]>([]);
-  const [running, setRunning] = useState(false);
+  const [case1, setCase1] = useState<ScenarioResult | null>(null);
+  const [case2, setCase2] = useState<ScenarioResult | null>(null);
+  const [loading, setLoading] = useState<'case1' | 'case2' | null>(null);
 
-  const runBoth = useCallback(async () => {
-    setRunning(true);
-    setLogs([]);
+  const runCase1 = useCallback(async () => {
+    setLoading('case1');
+    setCase1(null);
+    const result = await runCase1OnlySuccessPath();
+    console.log('[Case 1]', result.printed);
+    setCase1(result);
+    setLoading(null);
+  }, []);
 
-    const all: LogLine[] = [];
-    for (const line of await runDefaultValidateStatus()) {
-      all.push(line);
-      console.log(line.text);
-    }
-    for (const line of await runCustomValidateStatus()) {
-      all.push(line);
-      console.log(line.text);
-    }
-
-    setLogs(all);
-    setRunning(false);
+  const runCase2 = useCallback(async () => {
+    setLoading('case2');
+    setCase2(null);
+    const result = await runCase2SeeStatusOnResponse();
+    console.log('[Case 2]', result.printed);
+    setCase2(result);
+    setLoading(null);
   }, []);
 
   return (
-    <main>
-      <h1>Axios 404 error handling</h1>
-      <p>
-        Calls <code>{ENDPOINT}</code> (HTTP 404). Open DevTools console for raw logs.
-      </p>
-      <button type="button" onClick={runBoth} disabled={running}>
-        {running ? 'Running…' : 'Run both scenarios'}
-      </button>
-      {logs.length > 0 && (
-        <pre
-          style={{
-            marginTop: '1.5rem',
-            padding: '1rem',
-            background: '#111',
-            color: '#eee',
-            borderRadius: '8px',
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {logs.map((l, i) => (
-            <span key={i}>
-              {l.text}
-              {'\n'}
-            </span>
-          ))}
-        </pre>
-      )}
+    <main className={styles.page}>
+      <header className={styles.hero}>
+        <h1 className={styles.title}>Where does HTTP status show up?</h1>
+        <p className={styles.lead}>
+          Both buttons call the same backend. The only difference is how Axios is configured and
+          which object you read in your code.
+        </p>
+        <div className={styles.endpointRow}>
+          <span className={styles.endpointLabel}>Test endpoint</span>
+          <code>{ENDPOINT}</code>
+          <span className={styles.statusBadge}>HTTP 404</span>
+        </div>
+      </header>
+
+      <div className={styles.grid}>
+        <ScenarioCard
+          variant={1}
+          title="Status missing on response"
+          description="Default Axios. Code only reads response.status inside try — a common pattern that fails on 4xx."
+          config="validateStatus: default (2xx only)"
+          buttonLabel={loading === 'case1' ? 'Calling API…' : 'Run Case 1'}
+          buttonClass={styles.btnCase1}
+          onClick={runCase1}
+          disabled={loading !== null}
+          result={case1}
+        />
+        <ScenarioCard
+          variant={2}
+          title="Status visible on response"
+          description="Custom validateStatus. 404 resolves as success, so try receives a full response object."
+          config="validateStatus: (status) => status < 500"
+          buttonLabel={loading === 'case2' ? 'Calling API…' : 'Run Case 2'}
+          buttonClass={styles.btnCase2}
+          onClick={runCase2}
+          disabled={loading !== null}
+          result={case2}
+        />
+      </div>
+
+      <section className={styles.summary} aria-labelledby="compare-heading">
+        <h2 id="compare-heading" className={styles.summaryTitle}>
+          Quick comparison
+        </h2>
+        <table className={styles.compareTable}>
+          <thead>
+            <tr>
+              <th scope="col"> </th>
+              <th scope="col">Case 1</th>
+              <th scope="col">Case 2</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Promise on 404</th>
+              <td>Rejects → <code>catch</code></td>
+              <td>Resolves → <code>try</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><code>response.status</code></th>
+              <td>
+                <code>null</code> (never assigned)
+              </td>
+              <td>
+                <code>404</code>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Where to read status</th>
+              <td>
+                Need <code>error.response.status</code> in catch (not used in Case 1 demo)
+              </td>
+              <td>
+                <code>response.status</code> in try
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p className={styles.hint}>
+          Tip: Open DevTools → Console when you run either case; the same JSON is logged there.
+        </p>
+      </section>
     </main>
+  );
+}
+
+function ScenarioCard({
+  variant,
+  title,
+  description,
+  config,
+  buttonLabel,
+  buttonClass,
+  onClick,
+  disabled,
+  result,
+}: {
+  variant: 1 | 2;
+  title: string;
+  description: string;
+  config: string;
+  buttonLabel: string;
+  buttonClass: string;
+  onClick: () => void;
+  disabled: boolean;
+  result: ScenarioResult | null;
+}) {
+  const cardClass = variant === 1 ? styles.cardCase1 : styles.cardCase2;
+
+  return (
+    <article className={`${styles.card} ${cardClass}`}>
+      <div className={styles.cardHeader}>
+        <span className={styles.caseNumber} aria-hidden>
+          {variant}
+        </span>
+        <div>
+          <h2 className={styles.cardTitle}>{title}</h2>
+          <p className={styles.cardDesc}>{description}</p>
+        </div>
+      </div>
+      <p className={styles.configPill}>{config}</p>
+      <button
+        type="button"
+        className={`${styles.button} ${buttonClass}`}
+        onClick={onClick}
+        disabled={disabled}
+      >
+        {buttonLabel}
+      </button>
+      {result && <ResultPanel result={result} />}
+    </article>
+  );
+}
+
+function ResultPanel({ result }: { result: ScenarioResult }) {
+  const path = result.printed.path as string | undefined;
+  const pathClass = path === 'try' ? styles.pathTry : styles.pathCatch;
+
+  return (
+    <div className={styles.result}>
+      <p className={styles.resultTitle}>Result</p>
+      {path && (
+        <span className={`${styles.pathBadge} ${pathClass}`}>
+          Executed: {path} block
+        </span>
+      )}
+      <p className={styles.outputLabel}>Printed output</p>
+      <pre className={styles.jsonBlock}>{JSON.stringify(result.printed, null, 2)}</pre>
+      <ul className={styles.whyList}>
+        {result.explanation.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
