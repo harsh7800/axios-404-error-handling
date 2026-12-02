@@ -12,6 +12,7 @@ const sharedConfig = {
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
 };
 
 /**
@@ -29,3 +30,34 @@ export const apiResolves4xx = axios.create({
 
 /** @deprecated Use apiDefault or apiResolves4xx in tests */
 export const api = apiDefault;
+
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let interceptorInstalled = false;
+
+/**
+ * Register client-side logout when any apiDefault request gets HTTP 401.
+ */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  unauthorizedHandler = handler;
+}
+
+export function installUnauthorizedInterceptor() {
+  if (interceptorInstalled) return;
+  interceptorInstalled = true;
+
+  apiDefault.interceptors.response.use(
+    (response) => response,
+    (error) => {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        const url = error.config?.url ?? '';
+        const isLoginAttempt = url.includes('/api/auth/login');
+        if (!isLoginAttempt) {
+          unauthorizedHandler?.();
+        }
+      }
+      return Promise.reject(error);
+    },
+  );
+}

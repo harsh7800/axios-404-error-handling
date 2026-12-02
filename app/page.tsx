@@ -6,12 +6,17 @@ export default function Home() {
     <main className={styles.page}>
       <h1 className={styles.title}>HTTP status &amp; Axios</h1>
       <p className={styles.subtitle}>
-        A small interactive demo: same <strong>404</strong> endpoint, two Axios setups, and a clear
-        comparison of where <code>response.status</code> shows up.
+        Interactive demos for <strong>404</strong> and <strong>401</strong>: where Axios puts HTTP
+        status, plus cookie auth and auto-logout on unauthorized responses.
       </p>
-      <Link className={styles.cta} href="/test-axios">
-        Open interactive demo →
-      </Link>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'flex-start' }}>
+        <Link className={styles.cta} href="/test-axios">
+          404 status demo →
+        </Link>
+        <Link className={styles.cta} href="/test-401" style={{ background: 'var(--ok)' }}>
+          401 + authentication demo →
+        </Link>
+      </div>
     </main>
   );
 }
