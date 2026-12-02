@@ -31,7 +31,13 @@ export const apiResolves4xx = axios.create({
 /** @deprecated Use apiDefault or apiResolves4xx in tests */
 export const api = apiDefault;
 
-type UnauthorizedHandler = () => void;
+export type UnauthorizedPayload = {
+  message: string;
+  status: number;
+  data: unknown;
+};
+
+type UnauthorizedHandler = (payload: UnauthorizedPayload) => void;
 
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let interceptorInstalled = false;
@@ -54,7 +60,16 @@ export function installUnauthorizedInterceptor() {
         const url = error.config?.url ?? '';
         const isLoginAttempt = url.includes('/api/auth/login');
         if (!isLoginAttempt) {
-          unauthorizedHandler?.();
+          const body = error.response?.data;
+          const apiMessage =
+            body && typeof body === 'object' && 'message' in body
+              ? String((body as { message: unknown }).message)
+              : 'Unauthorized';
+          unauthorizedHandler?.({
+            message: apiMessage,
+            status: error.response.status,
+            data: body,
+          });
         }
       }
       return Promise.reject(error);

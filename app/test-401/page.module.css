@@ -111,3 +111,55 @@
   font-size: 0.85rem;
   color: #b91c1c;
 }
+
+.expirePanel {
+  margin-bottom: 2rem;
+  padding: 1.35rem 1.5rem;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.expireTitle {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.expireLead {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: #78350f;
+  line-height: 1.55;
+}
+
+.expireBtn {
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.7rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  background: var(--warn);
+  color: #fff;
+}
+
+.expireBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sessionExpiredBanner {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #b91c1c;
+  background: #fff;
+  border-radius: var(--radius-sm);
+  border: 1px solid #fecaca;
+}

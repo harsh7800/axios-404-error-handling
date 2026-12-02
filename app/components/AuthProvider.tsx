@@ -10,13 +10,20 @@ import {
   type ReactNode,
 } from 'react';
 import axios from 'axios';
-import { apiDefault, installUnauthorizedInterceptor, setUnauthorizedHandler } from '@/lib/api';
+import {
+  apiDefault,
+  installUnauthorizedInterceptor,
+  setUnauthorizedHandler,
+  type UnauthorizedPayload,
+} from '@/lib/api';
 
 type User = { username: string };
 
 type AuthContextValue = {
   user: User | null;
   loading: boolean;
+  sessionExpired: UnauthorizedPayload | null;
+  clearSessionExpired: () => void;
   login: (username: string, password: string) => Promise<{ ok: boolean; message?: string }>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -27,6 +34,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState<UnauthorizedPayload | null>(null);
+
+  const clearSessionExpired = useCallback(() => setSessionExpired(null), []);
 
   const refresh = useCallback(async () => {
     try {
@@ -41,14 +51,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await apiDefault.post('/api/auth/logout');
     } finally {
+      setSessionExpired(null);
       setUser(null);
     }
   }, []);
 
   useEffect(() => {
     installUnauthorizedInterceptor();
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((payload) => {
       setUser(null);
+      setSessionExpired(payload);
     });
     void refresh().finally(() => setLoading(false));
 
@@ -63,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           { username, password },
         );
         if (data.success && data.user) {
+          setSessionExpired(null);
           setUser(data.user);
           return { ok: true };
         }
@@ -82,8 +95,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, refresh }),
-    [user, loading, login, logout, refresh],
+    () => ({
+      user,
+      loading,
+      sessionExpired,
+      clearSessionExpired,
+      login,
+      logout,
+      refresh,
+    }),
+    [user, loading, sessionExpired, clearSessionExpired, login, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

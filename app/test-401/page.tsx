@@ -8,6 +8,20 @@ import styles from '../test-axios/page.module.css';
 import authStyles from './page.module.css';
 
 const PROTECTED = '/api/protected';
+const SIMULATE_EXPIRE = '/api/auth/simulate-expire';
+
+const CODE_EXPIRE = `// Sign in first, then click the CTA
+
+try {
+  await apiDefault.post('${SIMULATE_EXPIRE}');
+} catch (error) {
+  if (axios.isAxiosError(error)) {
+    error.response.status;              // 401
+    error.response.data.message;       // "Session has expired"
+  }
+  // Response interceptor already ran:
+  //   setUser(null) + sessionExpired banner
+}`;
 
 const CODE_INTERCEPTOR = `// lib/api.ts — auto logout on 401 (apiDefault only)
 
@@ -15,7 +29,7 @@ apiDefault.interceptors.response.use(
   (response) => response,
   (error) => {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
-      unauthorizedHandler?.(); // AuthProvider sets user → null
+      unauthorizedHandler?.({ message, status, data }); // clears user + banner
     }
     return Promise.reject(error);
   },
@@ -120,14 +134,53 @@ async function runResolves4xxProtected(): Promise<ScenarioResult> {
   };
 }
 
+async function runSimulateExpiredSession(): Promise<ScenarioResult> {
+  let statusFromError: number | null = null;
+  let data: unknown = null;
+  let message: string | undefined;
+
+  try {
+    await apiDefault.post(SIMULATE_EXPIRE);
+    return {
+      title: 'Simulate expired session',
+      printed: { unexpected: 'request succeeded' },
+      explanation: ['Expected HTTP 401 — something went wrong.'],
+    };
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+    if (axios.isAxiosError(error) && error.response) {
+      statusFromError = error.response.status;
+      data = error.response.data;
+    }
+  }
+
+  return {
+    title: 'Expired session — handled 401',
+    printed: {
+      path: 'catch',
+      'error.response.status': statusFromError,
+      data,
+      axiosMessage: message ?? null,
+      uiAction: 'AuthProvider cleared user + sessionExpired banner',
+    },
+    explanation: [
+      'Server cleared the httpOnly cookie and returned HTTP 401.',
+      'error.response.data.message is "Session has expired".',
+      'Axios interceptor read status 401 and ran the unauthorized handler.',
+      'UI shows "Not signed in" and the session-expired banner — no manual redirect required.',
+    ],
+  };
+}
+
 export default function Test401Page() {
-  const { user, loading, login, logout } = useAuth();
+  const { user, loading, login, logout, sessionExpired, clearSessionExpired } = useAuth();
   const [username, setUsername] = useState('demo');
   const [password, setPassword] = useState('demo');
   const [authError, setAuthError] = useState<string | null>(null);
   const [case1, setCase1] = useState<ScenarioResult | null>(null);
   const [case2, setCase2] = useState<ScenarioResult | null>(null);
-  const [busy, setBusy] = useState<'login' | 'case1' | 'case2' | null>(null);
+  const [expireResult, setExpireResult] = useState<ScenarioResult | null>(null);
+  const [busy, setBusy] = useState<'login' | 'case1' | 'case2' | 'expire' | null>(null);
 
   const handleLogin = useCallback(async () => {
     setBusy('login');
@@ -150,6 +203,14 @@ export default function Test401Page() {
     setCase2(await runResolves4xxProtected());
     setBusy(null);
   }, []);
+
+  const runExpire = useCallback(async () => {
+    setBusy('expire');
+    setExpireResult(null);
+    clearSessionExpired();
+    setExpireResult(await runSimulateExpiredSession());
+    setBusy(null);
+  }, [clearSessionExpired]);
 
   return (
     <main className={styles.page}>
@@ -225,6 +286,51 @@ export default function Test401Page() {
           </button>
         )}
         {authError && <p className={authStyles.authError}>{authError}</p>}
+        {sessionExpired && (
+          <p className={authStyles.sessionExpiredBanner} role="alert">
+            Handled 401: {sessionExpired.message} (HTTP {sessionExpired.status}) — you were signed out
+            automatically.
+          </p>
+        )}
+      </section>
+
+      <section className={authStyles.expirePanel} aria-labelledby="expire-heading">
+        <h2 id="expire-heading" className={authStyles.expireTitle}>
+          Simulate expired session
+        </h2>
+        <p className={authStyles.expireLead}>
+          Sign in, then click below. The server invalidates your cookie and responds with{' '}
+          <strong>401</strong> and <code>message: &quot;Session has expired&quot;</code>. The Axios
+          interceptor turns that into a client-side logout.
+        </p>
+        <pre className={styles.jsonBlock} style={{ marginBottom: '1rem', fontSize: '0.76rem' }}>
+          {CODE_EXPIRE}
+        </pre>
+        <button
+          type="button"
+          className={authStyles.expireBtn}
+          onClick={runExpire}
+          disabled={busy !== null || !user}
+          title={!user ? 'Sign in first' : undefined}
+        >
+          {busy === 'expire' ? 'Triggering 401…' : 'Trigger expired session (401)'}
+        </button>
+        {!user && !loading && (
+          <p className={authStyles.authError} style={{ marginTop: '0.75rem' }}>
+            Sign in with demo / demo to enable this CTA.
+          </p>
+        )}
+        {expireResult && (
+          <div className={styles.result} style={{ marginTop: '1rem' }}>
+            <p className={styles.resultTitle}>Result</p>
+            <pre className={styles.jsonBlock}>{JSON.stringify(expireResult.printed, null, 2)}</pre>
+            <ul className={styles.whyList}>
+              {expireResult.explanation.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className={styles.codeShowcase} aria-labelledby="code-401">
@@ -273,7 +379,10 @@ export default function Test401Page() {
         <ol className={styles.whyList}>
           <li>Logged out → Run Case 1 → see <code>error.response.status: 401</code> and &quot;Not signed in&quot;.</li>
           <li>Sign in → Run Case 1 → <code>response.status: 200</code> with user payload.</li>
-          <li>Sign out → call again → 401 + interceptor (same as expired session).</li>
+          <li>
+            Sign in → <strong>Trigger expired session</strong> → 401 body + auto logout banner.
+          </li>
+          <li>Sign out → Run Case 1 → 401 + interceptor (same handler path).</li>
         </ol>
       </section>
     </main>
