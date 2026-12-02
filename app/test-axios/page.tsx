@@ -6,6 +6,39 @@ import styles from './page.module.css';
 
 const ENDPOINT = '/api/test-not-found';
 
+const CODE_LIB_API = `// lib/api.ts — this line is the whole behavioral difference
+
+export const apiDefault = axios.create(sharedConfig);
+// Default validateStatus: only HTTP 2xx resolve as success.
+// 404 → promise rejects → catch
+
+export const apiResolves4xx = axios.create({
+  ...sharedConfig,
+  validateStatus: (status) => status < 500,
+});
+// 404 counts as success → promise resolves → try gets response.status`;
+
+const CODE_CASE1_CLIENT = `// Case 1 handler (this page)
+
+try {
+  const response = await apiDefault.get('${ENDPOINT}');
+  responseStatus = response.status; // never runs when API returns 404
+  responseData = response.data;
+} catch (error) {
+  // lands here on 404 — demo only logs error.message
+  // real apps: error.response.status === 404
+}`;
+
+const CODE_CASE2_CLIENT = `// Case 2 handler (this page)
+
+try {
+  const response = await apiResolves4xx.get('${ENDPOINT}');
+  responseStatus = response.status; // 404
+  responseData = response.data;     // JSON body
+} catch (error) {
+  // not executed for 404 with validateStatus < 500
+}`;
+
 type ScenarioResult = {
   title: string;
   printed: Record<string, unknown>;
@@ -125,12 +158,32 @@ export default function TestAxiosPage() {
         </div>
       </header>
 
+      <section className={styles.codeShowcase} aria-labelledby="code-heading">
+        <h2 id="code-heading" className={styles.codeShowcaseTitle}>
+          The code that makes the difference
+        </h2>
+        <p className={styles.codeShowcaseLead}>
+          The API route is identical for both buttons. Behavior changes only because of the Axios
+          instance and which branch runs after the request.
+        </p>
+        <div className={styles.codeFile}>
+          <p className={styles.codeFilePath}>lib/api.ts</p>
+          <pre className={styles.jsonBlock}>{CODE_LIB_API}</pre>
+          <p className={styles.codeExplain}>
+            <strong>Case 1</strong> uses <code>apiDefault</code> (Axios treats 404 as failure).{' '}
+            <strong>Case 2</strong> uses <code>apiResolves4xx</code> so 404 still returns a normal{' '}
+            <code>response</code> object in <code>try</code>.
+          </p>
+        </div>
+      </section>
+
       <div className={styles.grid}>
         <ScenarioCard
           variant={1}
           title="Status missing on response"
           description="Default Axios. Code only reads response.status inside try — a common pattern that fails on 4xx."
           config="validateStatus: default (2xx only)"
+          clientCode={CODE_CASE1_CLIENT}
           buttonLabel={loading === 'case1' ? 'Calling API…' : 'Run Case 1'}
           buttonClass={styles.btnCase1}
           onClick={runCase1}
@@ -142,6 +195,7 @@ export default function TestAxiosPage() {
           title="Status visible on response"
           description="Custom validateStatus. 404 resolves as success, so try receives a full response object."
           config="validateStatus: (status) => status < 500"
+          clientCode={CODE_CASE2_CLIENT}
           buttonLabel={loading === 'case2' ? 'Calling API…' : 'Run Case 2'}
           buttonClass={styles.btnCase2}
           onClick={runCase2}
@@ -201,6 +255,7 @@ function ScenarioCard({
   title,
   description,
   config,
+  clientCode,
   buttonLabel,
   buttonClass,
   onClick,
@@ -211,6 +266,7 @@ function ScenarioCard({
   title: string;
   description: string;
   config: string;
+  clientCode: string;
   buttonLabel: string;
   buttonClass: string;
   onClick: () => void;
@@ -231,6 +287,10 @@ function ScenarioCard({
         </div>
       </div>
       <p className={styles.configPill}>{config}</p>
+      <div className={styles.cardCode}>
+        <p className={styles.cardCodeLabel}>Client code for this button</p>
+        <pre className={styles.jsonBlock}>{clientCode}</pre>
+      </div>
       <button
         type="button"
         className={`${styles.button} ${buttonClass}`}
